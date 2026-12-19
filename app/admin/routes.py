@@ -207,6 +207,19 @@ def delete_hall_of_fame_entry(entry_id):
     return redirect(url_for("admin.admin_dashboard"))
 
 
+@admin_bp.route("/season-results/<int:result_id>/delete", methods=["POST"])
+@login_required
+def delete_season_result(result_id):
+    if not admin_only():
+        return redirect(url_for("main.home"))
+
+    result = SeasonResult.query.get_or_404(result_id)
+    db.session.delete(result)
+    db.session.commit()
+    flash("Archived season deleted.", "success")
+    return redirect(url_for("admin.admin_dashboard"))
+
+
 @admin_bp.route("/season-results/close", methods=["POST"])
 @login_required
 def close_season():
