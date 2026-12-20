@@ -84,6 +84,7 @@
                     <strong>{{ seasons[result.season].name }} {{ result.year }}</strong>
                     <small>Archived {{ result.closed_at.strftime('%d %b %Y') }}</small>
                 </div>
+                <a class="button ghost" href="{{ url_for('admin.download_season_result', result_id=result.id) }}">Download CSV</a>
                 <form method="post" action="{{ url_for('admin.delete_season_result', result_id=result.id) }}">
                     <button class="button ghost" type="submit">Delete</button>
                 </form>
