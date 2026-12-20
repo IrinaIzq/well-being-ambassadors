@@ -1,6 +1,8 @@
+import csv
+import io
 import json
 
-from flask import flash, redirect, render_template, request, url_for
+from flask import Response, flash, redirect, render_template, request, url_for
 from flask_login import current_user, login_required
 
 from app.admin import admin_bp
@@ -205,6 +207,47 @@ def delete_hall_of_fame_entry(entry_id):
     db.session.delete(entry)
     db.session.commit()
     return redirect(url_for("admin.admin_dashboard"))
+
+
+@admin_bp.route("/season-results/<int:result_id>/delete", methods=["POST"])
+@login_required
+def delete_season_result(result_id):
+    if not admin_only():
+        return redirect(url_for("main.home"))
+
+    result = SeasonResult.query.get_or_404(result_id)
+    db.session.delete(result)
+    db.session.commit()
+    flash("Archived season deleted.", "success")
+    return redirect(url_for("admin.admin_dashboard"))
+
+@admin_bp.route("/season-results/<int:result_id>/csv")
+@login_required
+def download_season_result(result_id):
+    if not admin_only():
+        return redirect(url_for("main.home"))
+
+    result = SeasonResult.query.get_or_404(result_id)
+    ranking = json.loads(result.ranking_json)
+
+    out = io.StringIO()
+    writer = csv.writer(out)
+    writer.writerow(["rank", "team", "total_points", "members", "challenge", "type",
+                     "completed", "proof_sent", "challenge_points"])
+    for rank, item in enumerate(ranking, start=1):
+        base = [rank, item["team_name"], item["points"], "; ".join(item.get("members", []))]
+        challenges = item.get("challenges", [])
+        if not challenges:  # older archives only stored the ranking
+            writer.writerow(base + ["", "", "", "", ""])
+        for c in challenges:
+            writer.writerow(base + [c["title"], c["type"], c["completed"], c["proof_sent"], c["points"]])
+
+    filename = f"{result.season}-{result.year}-results.csv"
+    return Response(
+        out.getvalue().encode("utf-8-sig"),  # utf-8-sig so Excel opens accents correctly
+        mimetype="text/csv",
+        headers={"Content-Disposition": f"attachment; filename={filename}"},
+    )
 
 
 @admin_bp.route("/season-results/<int:result_id>/delete", methods=["POST"])
