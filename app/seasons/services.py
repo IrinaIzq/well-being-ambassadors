@@ -62,39 +62,67 @@ def ranked_teams(season):
         key=lambda item: (-item["points"], item["team"].name.lower())
     )
 
+
 def team_challenge_breakdown(team, season):
-    """Every challenge this team completed (or sent proof for) in `season`,
-    with its title and the points it earned. Mirrors get_team_points()."""
-    regular_titles = {c["key"]: c["title"] for c in SEASON_CHALLENGES.get(season, [])}
-    bonus_rows = BonusChallenge.query.filter_by(season=season).all()
-    bonus = {c.key: c for c in bonus_rows}
+    """Every challenge this team did (or sent proof for) in `season`, plus any
+    custom challenge the team created, with title, description and points.
+    type: "regular" (official), "bonus" (created by the admin) or
+    "custom" (created by the team itself)."""
+    regular = {c["key"]: c for c in SEASON_CHALLENGES.get(season, [])}
+    bonus = {c.key: c for c in BonusChallenge.query.filter_by(season=season).all()}
 
     breakdown = []
+    seen = set()
     for completion in team.completions:
         if completion.season != season:
             continue
         if not (completion.completed or completion.proof_sent):
             continue
 
-        if completion.challenge_key in bonus:
-            challenge = bonus[completion.challenge_key]
-            kind, title = "bonus", challenge.title
+        key = completion.challenge_key
+        seen.add(key)
+        if key in bonus:
+            challenge = bonus[key]
+            kind = "custom" if challenge.created_by_team_id == team.id else "bonus"
+            title, description = challenge.title, challenge.description
             earned = challenge.points if completion.completed else 0
+            approved = challenge.approved
         else:
             kind = "regular"
-            title = regular_titles.get(completion.challenge_key, completion.challenge_key)
+            info = regular.get(key, {})
+            title = info.get("title", key)
+            description = info.get("description", "")
             earned = (1 if completion.completed else 0) + (1 if completion.proof_sent else 0)
+            approved = ""
 
         breakdown.append(
             {
-                "key": completion.challenge_key,
+                "key": key,
                 "title": title,
+                "description": description,
                 "type": kind,
+                "approved": approved,
                 "completed": completion.completed,
                 "proof_sent": completion.proof_sent,
                 "points": earned,
             }
         )
+
+    # Custom challenges the team created but did not complete: keep them too.
+    for key, challenge in bonus.items():
+        if challenge.created_by_team_id == team.id and key not in seen:
+            breakdown.append(
+                {
+                    "key": key,
+                    "title": challenge.title,
+                    "description": challenge.description,
+                    "type": "custom",
+                    "approved": challenge.approved,
+                    "completed": False,
+                    "proof_sent": False,
+                    "points": 0,
+                }
+            )
     return breakdown
 
 
@@ -106,7 +134,14 @@ def archive_and_reset_season(season, year, reset=True):
             "team_name": item["team"].name,
             "logo_url": item["team"].logo_url,
             "points": item["points"],
-            "members": [m.full_name for m in item["team"].members], 
+            "departments": item["team"].departments,
+            "captain": (
+                {"name": item["team"].captain.full_name, "email": item["team"].captain.email}
+                if item["team"].captain else None
+            ),
+            "members": [
+                {"name": m.full_name, "email": m.email} for m in item["team"].members
+            ],
             "challenges": team_challenge_breakdown(item["team"], season),
         }
         for item in ranking
