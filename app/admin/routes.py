@@ -209,18 +209,6 @@ def delete_hall_of_fame_entry(entry_id):
     return redirect(url_for("admin.admin_dashboard"))
 
 
-@admin_bp.route("/season-results/<int:result_id>/delete", methods=["POST"])
-@login_required
-def delete_season_result(result_id):
-    if not admin_only():
-        return redirect(url_for("main.home"))
-
-    result = SeasonResult.query.get_or_404(result_id)
-    db.session.delete(result)
-    db.session.commit()
-    flash("Archived season deleted.", "success")
-    return redirect(url_for("admin.admin_dashboard"))
-
 @admin_bp.route("/season-results/<int:result_id>/csv")
 @login_required
 def download_season_result(result_id):
@@ -232,15 +220,35 @@ def download_season_result(result_id):
 
     out = io.StringIO()
     writer = csv.writer(out)
-    writer.writerow(["rank", "team", "total_points", "members", "challenge", "type",
-                     "completed", "proof_sent", "challenge_points"])
+
+    # 1) Teams
+    writer.writerow(["TEAMS"])
+    writer.writerow(["rank", "team", "total_points", "departments", "captain_name", "captain_email"])
     for rank, item in enumerate(ranking, start=1):
-        base = [rank, item["team_name"], item["points"], "; ".join(item.get("members", []))]
-        challenges = item.get("challenges", [])
-        if not challenges:  # older archives only stored the ranking
-            writer.writerow(base + ["", "", "", "", ""])
-        for c in challenges:
-            writer.writerow(base + [c["title"], c["type"], c["completed"], c["proof_sent"], c["points"]])
+        captain = item.get("captain") or {}
+        writer.writerow([rank, item["team_name"], item["points"], item.get("departments", ""),
+                         captain.get("name", ""), captain.get("email", "")])
+
+    # 2) Members
+    writer.writerow([])
+    writer.writerow(["MEMBERS"])
+    writer.writerow(["rank", "team", "member_name", "member_email"])
+    for rank, item in enumerate(ranking, start=1):
+        for m in item.get("members", []):
+            if isinstance(m, str):  # older archives stored names only
+                m = {"name": m, "email": ""}
+            writer.writerow([rank, item["team_name"], m.get("name", ""), m.get("email", "")])
+
+    # 3) Challenges (official, admin bonus and the teams' own custom ones)
+    writer.writerow([])
+    writer.writerow(["CHALLENGES"])
+    writer.writerow(["rank", "team", "challenge", "type", "description", "approved",
+                     "completed", "proof_sent", "points"])
+    for rank, item in enumerate(ranking, start=1):
+        for c in item.get("challenges", []):
+            writer.writerow([rank, item["team_name"], c["title"], c["type"],
+                             c.get("description", ""), c.get("approved", ""),
+                             c["completed"], c["proof_sent"], c["points"]])
 
     filename = f"{result.season}-{result.year}-results.csv"
     return Response(
@@ -248,6 +256,19 @@ def download_season_result(result_id):
         mimetype="text/csv",
         headers={"Content-Disposition": f"attachment; filename={filename}"},
     )
+
+
+@admin_bp.route("/season-results/<int:result_id>/delete", methods=["POST"])
+@login_required
+def delete_season_result(result_id):
+    if not admin_only():
+        return redirect(url_for("main.home"))
+
+    result = SeasonResult.query.get_or_404(result_id)
+    db.session.delete(result)
+    db.session.commit()
+    flash("Archived season deleted.", "success")
+    return redirect(url_for("admin.admin_dashboard"))
 
 
 @admin_bp.route("/season-results/close", methods=["POST"])
